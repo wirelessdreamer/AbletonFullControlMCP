@@ -28,9 +28,53 @@ main box.
 - **Playlists**: cross-setlist song sequences with per-item playback
   settings. Useful when practising a set in a specific order or
   building a "chords I don't know yet" queue.
+- **Services page** (`/services.html`): your upcoming Planning Center
+  services with each setlist's keys, a "My mix" bar (instrument, mix type,
+  boost amount, vocals) saved to `data/prefs.json`, and a chooser that
+  sorts the church's uploads per song (full mixes in key, original,
+  instrument mixes) so you can pick one or mark "none of these work".
+  Picks are saved to `data/pco_choices.json`; Planning Center isn't
+  changed and church audio is never downloaded. Needs `PCO-API.txt`
+  (see `PCO-API.example.txt`). A practice pack counts as ready only when
+  its folder name records the service key.
+- **Your own tracks per song** (Services page → a song → *Find a track* /
+  *Your tracks*): search YouTube and download as WAV, or upload a file.
+  Each one gets a key estimate, and **Check key against church track**
+  compares it with a church upload to find exactly how many semitones
+  apart they are (more reliable than any key estimate). **Move up/down N**
+  transposes it in Ableton Live (Complex Pro) into a new copy. Files go to
+  `D:/Music/YouTube/practice_sources/`, the list to `data/pco_sources.json`.
+  - YouTube downloads need `yt-dlp[default]` (recent, with its challenge
+    solver) and Node.js or Deno on PATH, or YouTube answers 403.
+  - Transposing needs Live open with **an empty set** (it shifts every
+    clip in the open set) and records in real time. It can't run while
+    Claude's Ableton connection holds Live's reply port (UDP 11001); the
+    page says so. A result whose length changed (wrong warp tempo) is
+    discarded.
+  - Checking against a church file fetches it from Planning Center once,
+    keeps only a 12-number pitch summary (`data/church_profiles.json`) and
+    deletes the audio. Stream-only files are fetched only after you confirm.
+- **Make my mix** (Services page → a song with a track in the service key):
+  splits it into 6 parts with Demucs (`htdemucs_6s`, GPU when available;
+  about a minute) and writes a practice pack to
+  `practice_pack/<date> <service>/<Title> - <Key>/`: full mix, no vocals,
+  every part boosted (with/without vocals) at your boost level, plus
+  "without me" (`<part>_minus_*`) and "just me" (`<part>_solo_*`) for your
+  instrument. The song then shows as Ready and **Practice** opens it in the
+  player, whose *Feature instrument* panel gains Boost it / Without it /
+  Just it. Changing your instrument or boost level offers **Remix my pack**
+  (the split is cached, so it only remixes).
+  - A church upload you picked can be used too when Planning Center marks
+    it downloadable: it's copied into Your tracks first. Stream-only files
+    are never downloaded for this.
 - **Key-review flow**: songs with uncertain source keys land as
   `needs_review` and prompt for confirmation in the UI. The confirmation
   is saved back to the song's `meta.json` and updates its status.
+- **Offline cache**: each successful Planning Center sync is written to
+  `data/pco_cache/` (setlist and attachment *metadata* only — never church
+  audio). When Planning Center can't be reached, the Services page serves
+  that last copy read-only and shows an "Offline — last synced …" badge
+  instead of the connect screen. Press Refresh to go live again.
 
 ## Directory conventions
 

@@ -58,6 +58,7 @@ async def test_server_builds_and_registers_tools() -> None:
         "ableton_search_docs", "suno_generate",
         # Planning Center chart metadata
         "pco_library_probe", "pco_find_song", "pco_get_chart",
+        "pco_my_schedule", "pco_get_setlist", "pco_audit_practice_tracks",
         # Lyric-aligned section detection
         "sections_detect", "sections_write_locators",
         # Background bounce jobs

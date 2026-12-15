@@ -25,7 +25,7 @@ If you discover a fact that isn't here, add it. Future-you will thank you.
 | `Track.duplicate_clip_to_arrangement(clip, time)` | **yes — and signature matters** | The first arg is the `Clip` object (`slot.clip`), NOT the `ClipSlot`, NOT the integer slot index. The `time` is a beat position. Returns the new arrangement `Clip`. Other shapes raise `TypeError` silently. |
 | `Track.delete_device(int)` | **yes** | Deletes the device at the given chain index. Index validity is the caller's job — it does NOT raise on OOB cleanly in all builds. The bridge handler `track.delete_device` validates first. |
 | `Track.devices` | yes | Property, iterable of `Device`. Use `len(list(track.devices))` to count. |
-| `Track.freeze` / `Track.freeze_track` | **NO** | Not exposed in Live 11.3.43's LOM despite the UI command. Probed `dir(track)` — no freeze-related methods. There's no programmatic way to render a track to audio via LOM in this build. Workarounds: Live's UI Export Audio menu, or capture via M4L device. |
+| `Track.freeze` / `Track.freeze_track` | **NO** | Not exposed in Live 11.3.43's LOM despite the UI command. Probed `dir(track)` — no freeze-related methods; re-confirmed 2026-12-11 (bridge `track.freeze` → "not available"), so `bounce_*(mode="freeze")` can't work on this build. There's no programmatic way to render a track to audio via LOM in this build. Workarounds: Live's UI Export Audio menu, or capture via M4L device. |
 | `Track.flatten_track()` | unverified | Listed previously but not actually probed; given freeze is missing, flatten likely is too. |
 | `Track.jump_in_running_session_clip(time)` | yes | |
 | `Track.stop_all_clips()` | yes | |
@@ -70,7 +70,7 @@ If you discover a fact that isn't here, add it. Future-you will thank you.
 |---|---|---|
 | `Live.Application.get_application().get_document()` | yes | Returns the `Song`. |
 | `Application.browser` | yes | Has `instruments`, `audio_effects`, `midi_effects`, `drums`, `sounds`, `samples`, `plugins`, `user_library`, `current_project`, `packs`. |
-| `Application.browser.load_item(item)` | yes | Loads onto whichever track is currently selected — so always set `song.view.selected_track = track` first. |
+| `Application.browser.load_item(item)` | yes | Loads onto whichever track is currently selected — so always set `song.view.selected_track = track` first. An audio file goes into the highlighted Session slot **only while Session view is showing**; with the Arrangement showing it silently loads nothing (verified 2026-12-11, so the bridge's `browser.load_sample` calls `show_view("Session")` when given a slot). This is the one way to get audio into Live 11.3.43 from a script: copy the file under the User Library, then load it from the browser. |
 | `Song.save()` | **NO** | Live 11.3.43 exposes no native save method. Bridge reports unsupported; generated import artifacts are written and checkpointed on disk. |
 | `Song.file_path` / `get_file_path()` | **conditional** | Available for the loaded imported set in Live 11.3.43; absent on the observed unsaved default set. Fall back to all track names and collected media paths, with explicit evidence. |
 | Mixer volume storage | **verified** | XML Volume/Manual is linear amplitude (1.0 = 0 dB), while DeviceParameter.value is a nonlinear fader (~0.85 = 0 dB). Compare str_for_value(value) in dB. |

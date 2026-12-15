@@ -90,6 +90,7 @@ the stray wav whenever.
 For speed, `bounce_tracks(mode="freeze")` renders offline at ~2-4×
 realtime — the set must have been saved once (ever), output is per-track
 pre-master signal, and the wav length follows the clip span.
+**Not available on Live 11.3.43**: Live doesn't expose `Track.freeze()` to scripts there (re-checked 2026-12-11), so freeze mode errors out; use the realtime path.
 
 ## Troubleshooting
 

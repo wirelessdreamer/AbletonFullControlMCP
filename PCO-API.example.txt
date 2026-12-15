@@ -1,0 +1,14 @@
+# Planning Center credentials for the pco_* / sections_* MCP tools.
+#
+# 1. Sign in at https://api.planningcenteronline.com/oauth/applications
+# 2. Under "Personal Access Tokens", create a token.
+# 3. Copy this file to PCO-API.txt in the repo root (it is git-ignored) and
+#    paste the two values below. No environment variables needed.
+#
+# Key names are case-insensitive. ClientID also accepts: Client ID, AppID,
+# Application ID, PCO_APP_ID. Secret also accepts: PCO_SECRET.
+# The PCO_APP_ID / PCO_SECRET environment variables, if set, take priority.
+# PCO_CREDENTIALS_FILE can point at a file stored somewhere else.
+
+ClientID: <Application ID>
+Secret: <Secret>

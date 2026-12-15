@@ -242,7 +242,7 @@ Two things worth knowing for long or batch renders:
   (ever — Live needs a project folder for `Samples/Freezing/`; unsaved
   changes afterwards are fine), captures per-track pre-master signal, and
   the wav length follows the track's clip span rather than a duration
-  argument.
+  argument. **Not available on Live 11.3.43**: Live doesn't expose `Track.freeze()` to scripts there (re-checked 2026-12-11), so freeze mode errors out; use the realtime path.
 
 ### 3. (Optional) Build the knowledge index
 

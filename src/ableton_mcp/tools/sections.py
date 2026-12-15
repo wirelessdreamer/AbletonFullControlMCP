@@ -104,7 +104,8 @@ def register(mcp: FastMCP) -> None:
         Prereqs: run stems_split on the audio first (the vocal stem is
         expected at data/stems/htdemucs_6s/<basename>/vocals.wav unless
         vocal_stem_path is given — this tool does NOT run Demucs itself),
-        and set PCO_APP_ID/PCO_SECRET for chart access.
+        and put PCO credentials in PCO-API.txt in the repo root (or set
+        PCO_APP_ID/PCO_SECRET) for chart access.
 
         Args:
             audio_path: the full-mix recording (beat grid + duration source).

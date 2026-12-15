@@ -238,6 +238,10 @@ def load_sample(c_instance, path=None, uri=None, track_index=0, clip_index=None,
         raise ValueError("must supply 'path' or 'uri'")
     track = _select_track(int(track_index))
     if clip_index is not None:
+        # A slot target only works in Session view: with the Arrangement
+        # showing, Browser.load_item silently loads nothing (Live 11.3).
+        import Live  # type: ignore
+        Live.Application.get_application().view.show_view("Session")
         slots = list(track.clip_slots)
         if 0 <= int(clip_index) < len(slots):
             _get_song().view.highlighted_clip_slot = slots[int(clip_index)]

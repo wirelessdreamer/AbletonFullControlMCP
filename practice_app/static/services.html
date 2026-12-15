@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Services · Practice Pack</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%235a96ff'/%3E%3Ctext x='50' y='68' font-size='60' font-family='sans-serif' font-weight='bold' text-anchor='middle' fill='%230a0a0f'%3EP%3C/text%3E%3C/svg%3E" />
+  <script src="/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: { 950: "#0a0a0f", 900: "#11111a", 850: "#16161f", 800: "#1c1c28", 700: "#252533", 600: "#33334a", 500: "#4a4a66" },
+            accent: { 400: "#7fb3ff", 500: "#5a96ff", 600: "#3d7fff", 900: "#16203a" },
+            warm: { 400: "#ffb56b", 500: "#ff9c3e", 900: "#2a1c0e" },
+            good: { 400: "#4ade80", 900: "#0f2418" },
+          },
+          fontFamily: {
+            display: ['system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+            mono: ['ui-monospace', 'Consolas', 'Menlo', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="/services.js"></script>
+  <script defer src="/vendor/alpine.min.js"></script>
+</head>
+<body class="bg-ink-950 text-gray-200 font-display antialiased" x-data="servicesApp()" x-init="init()" x-cloak>
+
+<!-- TOAST ---------------------------------------------------------------- -->
+<div x-show="toast" x-transition role="status"
+     class="fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-lg shadow-lg text-sm font-medium"
+     :class="toastError ? 'bg-warm-500 text-ink-950' : 'bg-ink-800 text-gray-100 border border-ink-600'">
+  <span x-text="toast"></span>
+</div>
+
+<div class="min-h-screen flex flex-col">
+
+  <!-- HEADER --------------------------------------------------------------- -->
+  <header class="flex flex-wrap items-center gap-4 px-6 py-3 border-b border-ink-700">
+    <a href="/" class="flex items-center gap-3">
+      <div class="h-8 w-8 rounded-lg bg-accent-500 flex items-center justify-center text-ink-950 font-extrabold">P</div>
+      <span class="font-bold text-lg tracking-tight">Practice Pack</span>
+    </a>
+    <nav aria-label="Main" class="flex gap-1 ml-4">
+      <a href="/services.html" aria-current="page" class="px-4 py-2.5 rounded-lg text-sm font-semibold bg-ink-800 text-gray-100">Services</a>
+      <a href="/" class="px-4 py-2.5 rounded-lg text-sm font-semibold text-gray-400 hover:text-gray-100">My tracks</a>
+    </nav>
+    <div class="ml-auto flex items-center gap-3 text-sm text-gray-400">
+      <span class="flex items-center gap-2" x-show="syncedAt" :class="offline && 'text-warm-400'">
+        <span class="w-2 h-2 rounded-full" :class="offline ? 'bg-warm-400' : 'bg-good-400'"></span>
+        <span x-text="offline ? `Offline — last synced ${syncedLabel}` : `Planning Center synced ${syncedLabel}`"></span>
+      </span>
+      <button @click="refresh()" :disabled="loading"
+              class="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold bg-ink-800 border border-ink-600 text-gray-100 hover:bg-ink-700 disabled:opacity-50">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" :class="loading && 'animate-spin'"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        Refresh
+      </button>
+    </div>
+  </header>
+
+  <!-- MY MIX PREFERENCES ------------------------------------------------------ -->
+  <div role="region" aria-label="My mix preferences" class="flex flex-wrap items-center gap-x-5 gap-y-3 px-6 py-2.5 bg-ink-900 border-b border-ink-700">
+    <span class="text-xs font-bold uppercase tracking-wider text-gray-400">My mix</span>
+    <label class="flex items-center gap-2 text-sm text-gray-400">I play
+      <select x-model="prefs.instrument" @change="savePrefs()"
+              class="min-h-[40px] bg-ink-800 text-gray-100 border border-ink-600 rounded-lg px-2.5 text-sm font-semibold">
+        <template x-for="name in instruments" :key="name"><option :value="name" x-text="name" :selected="name === prefs.instrument"></option></template>
+      </select>
+    </label>
+    <div role="group" aria-label="Mix type" class="flex gap-0.5 p-[3px] rounded-lg bg-ink-950 border border-ink-700">
+      <template x-for="m in mixTypes" :key="m.id">
+        <button @click="prefs.mix = m.id; savePrefs()" :aria-pressed="prefs.mix === m.id"
+                :class="prefs.mix === m.id ? 'bg-accent-500 text-ink-950' : 'text-gray-300 hover:text-white'"
+                class="min-h-[38px] px-3 rounded-md text-sm font-semibold" x-text="m.label"></button>
+      </template>
+    </div>
+    <div role="group" aria-label="Boost amount" x-show="prefs.mix === 'boost'" class="flex gap-0.5 p-[3px] rounded-lg bg-ink-950 border border-ink-700">
+      <template x-for="db in [3, 6, 9]" :key="db">
+        <button @click="prefs.boost_db = db; savePrefs()" :aria-pressed="prefs.boost_db === db"
+                :class="prefs.boost_db === db ? 'bg-accent-500 text-ink-950' : 'text-gray-300 hover:text-white'"
+                class="min-h-[38px] px-3 rounded-md text-sm font-semibold" x-text="`+${db} dB`"></button>
+      </template>
+    </div>
+    <div role="group" aria-label="Vocals" class="flex items-center gap-2 text-sm text-gray-400">Vocals
+      <div class="flex gap-0.5 p-[3px] rounded-lg bg-ink-950 border border-ink-700">
+        <template x-for="v in [true, false]" :key="String(v)">
+          <button @click="prefs.vocals = v; savePrefs()" :aria-pressed="prefs.vocals === v"
+                  :class="prefs.vocals === v ? 'bg-accent-500 text-ink-950' : 'text-gray-300 hover:text-white'"
+                  class="min-h-[38px] px-3 rounded-md text-sm font-semibold" x-text="v ? 'On' : 'Off'"></button>
+        </template>
+      </div>
+    </div>
+    <span class="ml-auto text-sm text-gray-400" x-text="mixSummary()"></span>
+  </div>
+
+  <!-- NOT CONFIGURED ------------------------------------------------------------ -->
+  <div x-show="notConfigured" class="max-w-2xl mx-auto mt-16 p-8 rounded-2xl bg-ink-900 border border-ink-700">
+    <h1 class="text-2xl font-bold mb-3">Connect Planning Center</h1>
+    <p class="text-gray-300 leading-relaxed mb-4">Put your Planning Center Personal Access Token in <code class="font-mono text-accent-400">PCO-API.txt</code> in the project folder, then press Refresh.</p>
+    <pre class="whitespace-pre-wrap text-sm text-gray-400 bg-ink-950 rounded-lg p-4 border border-ink-700" x-text="setupHelp"></pre>
+  </div>
+
+  <div x-show="!notConfigured" class="flex flex-wrap flex-1">
+
+    <!-- SERVICES SIDEBAR ------------------------------------------------------ -->
+    <aside class="basis-72 grow max-w-xs p-5 border-r border-ink-700 bg-[#0d0d14] flex flex-col gap-2.5">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-gray-400 px-2 pb-1">Your upcoming services</h2>
+      <template x-for="svc in services" :key="svc.plan_id">
+        <div>
+          <button x-show="svc.setlist_available" @click="openService(svc)"
+                  :aria-current="current?.plan_id === svc.plan_id ? 'page' : null"
+                  :class="current?.plan_id === svc.plan_id ? 'border-accent-500 bg-accent-900' : 'border-ink-700 hover:bg-ink-900'"
+                  class="w-full text-left p-3.5 rounded-xl border">
+            <div class="flex justify-between text-sm text-gray-400"><span x-text="shortDate(svc.date)"></span><span x-text="svc.position"></span></div>
+            <div class="font-semibold mt-1" x-text="progress[svc.plan_id]?.title || svc.service_type_name"></div>
+            <div class="text-xs text-gray-400 mt-0.5" x-show="progress[svc.plan_id]?.title" x-text="svc.service_type_name"></div>
+            <template x-if="progress[svc.plan_id]">
+              <div>
+                <div class="h-1.5 rounded bg-ink-700 mt-2.5"><div class="h-1.5 rounded" :class="progress[svc.plan_id].ready === progress[svc.plan_id].total ? 'bg-good-400' : 'bg-warm-500'" :style="`width:${progress[svc.plan_id].pct}%`"></div></div>
+                <div class="text-sm text-gray-400 mt-2" x-text="progress[svc.plan_id].label"></div>
+              </div>
+            </template>
+          </button>
+          <div x-show="!svc.setlist_available" class="p-3.5 rounded-xl border border-dashed border-ink-600 text-gray-400">
+            <div class="flex justify-between text-sm"><span x-text="shortDate(svc.date)"></span><span x-text="svc.position"></span></div>
+            <div class="font-semibold mt-1 text-gray-300" x-text="svc.service_type_name"></div>
+            <div class="flex items-center gap-2 text-sm mt-1.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              <span x-text="`${svc.organization} — your token can't read it`"></span>
+            </div>
+          </div>
+        </div>
+      </template>
+      <div x-show="!loading && services.length === 0" class="text-sm text-gray-400 px-2">No upcoming services found.</div>
+    </aside>
+
+    <main class="basis-[560px] grow-[999] min-w-0 px-9 py-8 flex flex-col gap-6">
+      <div x-show="loading && !plan" class="text-gray-400">Loading from Planning Center…</div>
+
+      <!-- SETLIST VIEW ----------------------------------------------------------- -->
+      <template x-if="plan && !song">
+        <div class="flex flex-col gap-6">
+          <div class="flex flex-wrap items-end gap-4">
+            <div>
+              <div class="text-sm text-gray-400" x-text="`${longDate(plan.date)} · You're on ${current?.position || '—'}`"></div>
+              <h1 class="text-4xl font-bold tracking-tight mt-1.5" x-text="plan.title || current?.service_type_name"></h1>
+            </div>
+            <div class="ml-auto flex flex-wrap gap-2.5">
+              <a :href="plan.planning_center_url" target="_blank" rel="noopener" class="px-4 py-2.5 rounded-lg text-sm font-semibold border border-ink-600 text-gray-100 hover:bg-ink-800">Open in Planning Center</a>
+              <button x-show="firstOpen()" @click="openSong(firstOpen())" class="px-4 py-2.5 rounded-lg text-sm font-semibold bg-accent-500 text-ink-950 hover:bg-accent-400"
+                      x-text="`Sort out ${openCount()} song${openCount() === 1 ? '' : 's'} →`"></button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3.5">
+            <div class="p-4 rounded-xl bg-ink-900 border border-ink-700"><div class="text-3xl font-bold text-good-400" x-text="(plan.counts.ready || 0) + (plan.counts.own_track || 0)"></div><div class="text-sm text-gray-400">Have a track in key</div></div>
+            <div class="p-4 rounded-xl bg-ink-900 border border-ink-700"><div class="text-3xl font-bold text-accent-400" x-text="(plan.counts.choose || 0) + (plan.counts.chosen || 0)"></div><div class="text-sm text-gray-400">Church tracks to pick from</div></div>
+            <div class="p-4 rounded-xl bg-ink-900 border border-ink-700"><div class="text-3xl font-bold text-warm-500" x-text="(plan.counts.needs_track || 0)"></div><div class="text-sm text-gray-400">No usable full mix in key</div></div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[980px] border-separate border-spacing-0 rounded-xl overflow-hidden border border-ink-700 bg-ink-900">
+              <thead class="bg-ink-850 text-xs uppercase tracking-wider text-gray-400">
+                <tr>
+                  <th scope="col" class="text-left font-semibold px-4 py-3 border-b border-ink-700 w-[4%]">#</th>
+                  <th scope="col" class="text-left font-semibold px-4 py-3 border-b border-ink-700 w-[27%]">Song</th>
+                  <th scope="col" class="text-left font-semibold px-4 py-3 border-b border-ink-700 w-[8%]">Key</th>
+                  <th scope="col" class="text-left font-semibold px-4 py-3 border-b border-ink-700 w-[22%]">Church tracks</th>
+                  <th scope="col" class="text-left font-semibold px-4 py-3 border-b border-ink-700 w-[16%]">Your track</th>
+                  <th scope="col" class="text-left font-semibold px-4 py-3 border-b border-ink-700 w-[13%]">Status</th>
+                  <th scope="col" class="px-4 py-3 border-b border-ink-700 w-[10%]"><span class="sr-only">Action</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="(s, i) in plan.songs" :key="s.item_id">
+                  <tr class="hover:bg-ink-850">
+                    <td class="px-4 py-3.5 text-gray-400" :class="i < plan.songs.length - 1 && 'border-b border-ink-700'" x-text="s.position"></td>
+                    <th scope="row" class="px-4 py-3.5 text-left font-semibold" :class="i < plan.songs.length - 1 && 'border-b border-ink-700'">
+                      <div x-text="s.title"></div>
+                      <div class="text-sm text-gray-400 font-normal mt-0.5" x-text="songSubtitle(s)"></div>
+                    </th>
+                    <td class="px-4 py-3.5" :class="i < plan.songs.length - 1 && 'border-b border-ink-700'">
+                      <span class="font-mono text-base font-bold px-2.5 py-1 rounded-lg bg-ink-800" x-text="prettyKey(s.key) || '—'"></span>
+                    </td>
+                    <td class="px-4 py-3.5 text-sm" :class="i < plan.songs.length - 1 && 'border-b border-ink-700'">
+                      <div :class="churchSummary(s).muted ? 'text-gray-400' : 'text-gray-300'" x-text="churchSummary(s).main"></div>
+                      <div class="text-gray-400" x-show="churchSummary(s).sub" x-text="churchSummary(s).sub"></div>
+                    </td>
+                    <td class="px-4 py-3.5 text-sm" :class="i < plan.songs.length - 1 && 'border-b border-ink-700'">
+                      <div :class="yourTrack(s).muted ? 'text-gray-400' : 'text-gray-300'" x-text="yourTrack(s).main"></div>
+                      <div class="text-gray-400" x-show="yourTrack(s).sub" x-text="yourTrack(s).sub"></div>
+                    </td>
+                    <td class="px-4 py-3.5" :class="i < plan.songs.length - 1 && 'border-b border-ink-700'">
+                      <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold px-2.5 py-1 rounded-full" :class="stateChip(s.state).cls" x-text="stateChip(s.state).label"></span>
+                    </td>
+                    <td class="px-4 py-3.5 text-right" :class="i < plan.songs.length - 1 && 'border-b border-ink-700'">
+                      <a x-show="s.state === 'ready'" :href="`/#${encodeURIComponent(s.local?.setlist_id)}/${encodeURIComponent(s.local?.song_id)}`" class="inline-flex items-center whitespace-nowrap min-h-[44px] px-2 text-sm font-semibold text-accent-400 hover:text-accent-300">Practice</a>
+                      <button x-show="s.state !== 'ready'" @click="openSong(s)" class="inline-flex items-center whitespace-nowrap min-h-[44px] px-2 text-sm font-semibold text-accent-400 hover:text-accent-300"
+                              x-text="actionLabel(s)"></button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-sm text-gray-400">Choices are saved in Practice Pack only — Planning Center isn't changed. Church audio is only fetched when you check a key against it, and stream-only files only after you say OK.</p>
+        </div>
+      </template>
+
+      <!-- CHOOSE A TRACK VIEW ---------------------------------------------------- -->
+      <template x-if="plan && song">
+        <div class="flex flex-col gap-5">
+          <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-sm text-gray-400">
+            <button @click="closeSong()" class="min-h-[44px] text-accent-400 hover:text-accent-300" x-text="`${plan.title} · ${shortDate(plan.date)}`"></button>
+            <span aria-hidden="true">›</span><span class="text-gray-100" x-text="song.title"></span>
+          </nav>
+
+          <div class="flex flex-wrap items-end gap-5">
+            <div class="grow basis-[420px]">
+              <div class="text-sm text-gray-400" x-text="`Song ${song.position} of ${plan.songs.length}${song.arrangement ? ' · ' + song.arrangement + ' arrangement' : ''}`"></div>
+              <h1 class="text-3xl font-bold tracking-tight mt-1.5" x-text="`Get your track for ${song.title}`"></h1>
+            </div>
+            <div class="flex flex-wrap gap-2.5">
+              <div class="px-4 py-2.5 rounded-xl bg-accent-900 border border-accent-500">
+                <div class="text-xs uppercase tracking-wider font-semibold text-accent-400">Service key</div>
+                <div class="font-mono text-2xl font-extrabold" x-text="prettyKey(song.key) || '—'"></div>
+              </div>
+              <div class="px-4 py-2.5 rounded-xl bg-ink-900 border border-ink-700" x-show="song.bpm">
+                <div class="text-xs uppercase tracking-wider font-semibold text-gray-400">Tempo</div>
+                <div class="text-2xl font-bold"><span x-text="song.bpm"></span> <span class="text-sm text-gray-400" x-text="`BPM${song.meter ? ' · ' + song.meter : ''}`"></span></div>
+              </div>
+              <div class="px-4 py-2.5 rounded-xl bg-ink-900 border border-ink-700" x-show="song.plan_length_sec">
+                <div class="text-xs uppercase tracking-wider font-semibold text-gray-400">Planned length</div>
+                <div class="text-2xl font-bold" x-text="mmss(song.plan_length_sec)"></div>
+              </div>
+            </div>
+          </div>
+
+
+          <div role="tablist" aria-label="Track sources" class="flex flex-wrap gap-1 border-b border-ink-700">
+            <template x-for="t in songTabs()" :key="t.id">
+              <button role="tab" :aria-selected="tab === t.id" @click="tab = t.id"
+                      :class="tab === t.id ? 'border-accent-500 text-gray-100' : 'border-transparent text-gray-400 hover:text-gray-200'"
+                      class="min-h-[44px] px-4 -mb-px border-b-2 text-sm font-semibold" x-text="t.label"></button>
+            </template>
+          </div>
+
+          <div class="flex flex-wrap gap-6 items-start">
+            <fieldset x-show="tab === 'church'" class="grow-[999] basis-[600px] min-w-0 flex flex-col gap-2.5">
+              <legend class="text-lg font-bold mb-1" x-text="song.audit.files.length
+                ? `The church uploaded ${visibleFiles().length} file${visibleFiles().length === 1 ? '' : 's'} — pick the one you'll practice with`
+                : 'The church hasn\'t uploaded any audio for this song'"></legend>
+
+              <template x-for="g in fileGroups()" :key="g.heading">
+                <div class="flex flex-col gap-2.5">
+                  <div class="text-xs uppercase tracking-wider font-semibold text-gray-400 mt-2" x-text="g.heading"></div>
+                  <template x-for="f in g.files" :key="f.attachment_id">
+                    <label class="flex flex-wrap items-center gap-3.5 px-3.5 py-3 rounded-xl border cursor-pointer"
+                           :class="song.choice === f.attachment_id ? 'bg-accent-900 border-accent-500' : 'bg-ink-900 border-ink-700 hover:border-ink-500'">
+                      <input type="radio" name="track" class="w-5 h-5 accent-[#5a96ff]" :value="f.attachment_id"
+                             :checked="song.choice === f.attachment_id" @change="choose(f.attachment_id)">
+                      <div class="grow basis-64 min-w-0">
+                        <div class="font-semibold break-words" x-text="f.filename"></div>
+                        <div class="text-sm text-gray-400 mt-0.5" x-text="fileDetail(f)"></div>
+                      </div>
+                      <template x-for="tag in fileTags(f)" :key="tag.text">
+                        <span class="text-xs font-semibold px-2.5 py-1 rounded-full" :class="tag.cls" x-text="tag.text"></span>
+                      </template>
+                    </label>
+                  </template>
+                </div>
+              </template>
+
+              <label class="flex items-center gap-3.5 mt-2 px-3.5 py-4 rounded-xl border border-dashed cursor-pointer"
+                     :class="song.choice === 'none' ? 'bg-warm-900 border-warm-500' : 'border-ink-500 hover:border-gray-400'">
+                <input type="radio" name="track" class="w-5 h-5 accent-[#ff9c3e]" value="none" :checked="song.choice === 'none'" @change="choose('none')">
+                <div>
+                  <div class="font-bold" x-text="song.audit.files.length ? 'None of these work for me' : 'I need to find a track'"></div>
+                  <div class="text-sm text-gray-400 mt-0.5">Find another recording, upload one, or rebuild from the instrument mixes</div>
+                </div>
+              </label>
+              <div class="flex flex-wrap items-center gap-4 text-sm text-gray-400 mt-1">
+                <button x-show="duplicateCount()" @click="showDuplicates = !showDuplicates" class="min-h-[44px] text-accent-400 hover:text-accent-300"
+                        x-text="showDuplicates ? 'Hide duplicates' : `Show ${duplicateCount()} lower-quality duplicate${duplicateCount() === 1 ? '' : 's'}`"></button>
+                <button x-show="song.choice" @click="choose(null)" class="min-h-[44px] text-accent-400 hover:text-accent-300">Clear my choice</button>
+              </div>
+            </fieldset>
+
+            <!-- FIND A TRACK -------------------------------------------------------- -->
+            <section x-show="tab === 'find'" aria-labelledby="find-h" class="grow-[999] basis-[600px] min-w-0 flex flex-col gap-3">
+              <h2 id="find-h" class="text-lg font-bold">Find a recording on YouTube</h2>
+              <p class="text-sm text-gray-400" x-text="findHint()"></p>
+              <form @submit.prevent="search()" class="flex flex-wrap gap-2.5">
+                <label class="sr-only" for="yt-q">Search YouTube</label>
+                <input id="yt-q" x-model="query" placeholder="Song title and artist"
+                       class="grow min-w-0 basis-64 min-h-[48px] px-4 rounded-lg bg-ink-900 border border-ink-600 text-gray-100 placeholder-gray-500">
+                <button type="submit" class="min-h-[48px] px-5 rounded-lg font-semibold bg-ink-800 border border-ink-600 text-gray-100 hover:bg-ink-700 disabled:opacity-60" :disabled="searching" x-text="searching ? 'Searching…' : 'Search'"></button>
+                <button type="button" @click="grab()" :disabled="!!jobFor('grab:' + song.item_id)"
+                        class="min-h-[48px] px-5 rounded-lg font-semibold bg-accent-500 text-ink-950 hover:bg-accent-400 disabled:opacity-60"
+                        x-text="jobFor('grab:' + song.item_id) ? 'Grabbing…' : 'Grab best match'"></button>
+              </form>
+              <div x-show="jobFor('grab:' + song.item_id)" role="status" class="text-sm text-accent-300" x-text="jobFor('grab:' + song.item_id)?.message"></div>
+              <template x-for="r in results" :key="r.video_id">
+                <div class="flex flex-wrap items-center gap-4 p-3 rounded-xl bg-ink-900 border border-ink-700">
+                  <img :src="`https://i.ytimg.com/vi/${r.video_id}/mqdefault.jpg`" alt="" class="w-32 h-[72px] object-cover rounded-lg bg-ink-800">
+                  <div class="grow basis-64 min-w-0">
+                    <a :href="r.url" target="_blank" rel="noopener" class="font-semibold text-gray-100 hover:text-accent-300 break-words" x-text="r.title"></a>
+                    <div class="text-sm text-gray-400 mt-0.5" x-text="[r.channel, mmss(r.duration_sec)].filter(Boolean).join(' · ')"></div>
+                    <div class="text-sm mt-0.5" x-show="lengthNote(r).text" :class="lengthNote(r).warn ? 'text-warm-400' : 'text-good-400'" x-text="lengthNote(r).text"></div>
+                  </div>
+                  <button @click="download(r)" :disabled="!!jobFor('yt:' + r.video_id) || downloaded(r)"
+                          class="min-h-[44px] px-4 rounded-lg text-sm font-semibold border border-ink-600 text-gray-100 hover:bg-ink-800 disabled:opacity-70 disabled:hover:bg-transparent"
+                          x-text="jobFor('yt:' + r.video_id)?.message || (downloaded(r) ? 'Downloaded ✓' : 'Download')"></button>
+                </div>
+              </template>
+              <div x-show="searched && !searching && !results.length" class="text-sm text-gray-400">No results — try fewer words.</div>
+              <div class="mt-2 p-5 rounded-xl border border-dashed border-ink-500 flex flex-wrap items-center gap-4">
+                <div class="grow basis-64">
+                  <div class="font-semibold">Have the file already?</div>
+                  <div class="text-sm text-gray-400">Upload an MP3, M4A, WAV or FLAC — a track you bought, or one a bandmate sent.</div>
+                </div>
+                <label class="inline-flex items-center min-h-[44px] px-4 rounded-lg text-sm font-semibold bg-ink-800 border border-ink-600 text-gray-100 hover:bg-ink-700 cursor-pointer focus-within:ring-2 focus-within:ring-accent-500">
+                  <span x-text="jobFor('upload')?.message || 'Upload a file'"></span>
+                  <input type="file" accept="audio/*,.m4a,.flac" class="sr-only" @change="upload($event)" :disabled="!!jobFor('upload')">
+                </label>
+              </div>
+            </section>
+
+            <!-- YOUR TRACKS --------------------------------------------------------- -->
+            <section x-show="tab === 'mine'" aria-labelledby="mine-h" class="grow-[999] basis-[600px] min-w-0 flex flex-col gap-3">
+              <h2 id="mine-h" class="text-lg font-bold" x-text="`Your tracks for ${song.title}`"></h2>
+              <div x-show="!song.sources.length" class="p-5 rounded-xl border border-dashed border-ink-500 text-gray-400">
+                No tracks yet. <button @click="tab = 'find'" class="min-h-[44px] font-semibold text-accent-400 hover:text-accent-300">Find or upload one</button>
+              </div>
+              <template x-for="src in song.sources" :key="src.id">
+                <article class="p-4 rounded-xl bg-ink-900 border" :class="src.verified ? 'border-good-400/60' : 'border-ink-700'">
+                  <div class="flex flex-wrap items-start gap-3">
+                    <div class="grow basis-64 min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-ink-800 text-gray-300" x-text="kindLabel(src)"></span>
+                        <span class="font-semibold break-words" x-text="src.title"></span>
+                      </div>
+                      <div class="text-sm text-gray-400 mt-1" x-text="sourceDetail(src)"></div>
+                    </div>
+                    <button @click="removeSource(src)" :disabled="!!jobFor('src:' + src.id)" class="min-h-[44px] px-3 text-sm text-gray-400 hover:text-warm-400 disabled:opacity-50">Remove</button>
+                  </div>
+                  <audio controls preload="none" :src="`/api/tracks/audio/${src.id}`" class="w-full mt-3" :aria-label="`Play ${src.title}`"></audio>
+                  <div class="mt-3 p-3 rounded-lg border" :class="keyBox(src).cls">
+                    <div class="font-semibold" x-text="keyBox(src).title"></div>
+                    <div class="text-sm mt-0.5 opacity-90" x-text="keyBox(src).text"></div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3 mt-3">
+                    <div x-show="src.needed_shift" class="flex items-center gap-1.5">
+                      <button @click="nudge(src, -1)" :disabled="!!jobFor('src:' + src.id)" aria-label="One semitone lower" class="w-11 h-11 rounded-lg border border-ink-600 text-gray-200 hover:bg-ink-800">−</button>
+                      <button @click="transpose(src)" :disabled="!!jobFor('src:' + src.id) || !shiftFor(src)"
+                              class="min-h-[44px] px-4 rounded-lg text-sm font-semibold bg-accent-500 text-ink-950 hover:bg-accent-400 disabled:opacity-60" x-text="transposeLabel(src)"></button>
+                      <button @click="nudge(src, 1)" :disabled="!!jobFor('src:' + src.id)" aria-label="One semitone higher" class="w-11 h-11 rounded-lg border border-ink-600 text-gray-200 hover:bg-ink-800">+</button>
+                    </div>
+                    <div x-show="churchAudio().length" class="flex flex-wrap items-center gap-2">
+                      <label class="sr-only" :for="`cmp-${src.id}`">Church track to compare with</label>
+                      <select :id="`cmp-${src.id}`" x-model="compareWith[src.id]" class="min-h-[44px] max-w-[18rem] bg-ink-800 border border-ink-600 rounded-lg px-2 text-sm text-gray-100">
+                        <template x-for="f in churchAudio()" :key="f.attachment_id">
+                          <option :value="f.attachment_id" x-text="f.filename + (f.reasons.includes('stream_only') ? ' (stream only)' : '')"></option>
+                        </template>
+                      </select>
+                      <button @click="compare(src)" :disabled="!!jobFor('src:' + src.id)"
+                              class="min-h-[44px] px-4 rounded-lg text-sm font-semibold border border-ink-600 text-gray-100 hover:bg-ink-800 disabled:opacity-60"
+                              x-text="src.checks.length ? 'Check again' : 'Check key against church track'"></button>
+                    </div>
+                  </div>
+                  <div x-show="jobFor('src:' + src.id)" role="status" class="mt-2 text-sm text-accent-300" x-text="jobFor('src:' + src.id)?.message"></div>
+                </article>
+              </template>
+            </section>
+
+            <aside aria-label="What happens next" class="grow basis-[340px] max-w-md p-5 rounded-2xl bg-ink-900 border border-ink-700 flex flex-col gap-3.5">
+              <div class="text-xs uppercase tracking-wider font-semibold text-gray-400">What happens next</div>
+              <div class="text-xl font-bold leading-snug" x-text="nextPlan().title"></div>
+              <ol class="list-decimal pl-5 flex flex-col gap-2 text-sm text-gray-300 leading-relaxed">
+                <template x-for="step in nextPlan().steps" :key="step"><li x-text="step"></li></template>
+              </ol>
+              <a :href="plan.planning_center_url" target="_blank" rel="noopener"
+                 class="flex items-center justify-center min-h-[48px] rounded-lg text-sm font-semibold border border-ink-600 text-gray-100 hover:bg-ink-800">Listen in Planning Center</a>
+              <template x-for="action in nextPlan().actions" :key="action.label">
+                <div class="contents">
+                  <a x-show="action.href" :href="action.href"
+                     class="flex items-center justify-between min-h-[48px] px-4 rounded-lg text-sm font-semibold border bg-accent-500 text-ink-950 hover:bg-accent-400 border-accent-500">
+                    <span x-text="action.label"></span><span aria-hidden="true">→</span>
+                  </a>
+                  <button x-show="!action.href" @click="action.tab ? (tab = action.tab) : action.run && action.run()"
+                          :disabled="(!action.tab && !action.run) || (action.busyKey && !!jobFor(action.busyKey))"
+                          :class="action.tab || action.run ? 'bg-accent-500 text-ink-950 hover:bg-accent-400 border-accent-500 disabled:opacity-60' : 'bg-ink-800 border-ink-600 text-gray-400 cursor-not-allowed'"
+                          class="flex items-center justify-between min-h-[48px] px-4 rounded-lg text-sm font-semibold border">
+                    <span x-text="action.busyKey && jobFor(action.busyKey) ? 'Working…' : action.label"></span>
+                    <span x-show="!action.tab && !action.run" class="text-xs font-normal">coming next</span>
+                  </button>
+                </div>
+              </template>
+              <div x-show="activeSideJob()" role="status" class="text-sm text-accent-300" x-text="activeSideJob()?.message"></div>
+              <div class="flex gap-2.5 pt-1">
+                <button x-show="prevSong()" @click="openSong(prevSong())" class="flex-1 min-h-[44px] rounded-lg text-sm font-semibold border border-ink-600 hover:bg-ink-800">← Previous song</button>
+                <button x-show="nextSong()" @click="openSong(nextSong())" class="flex-1 min-h-[44px] rounded-lg text-sm font-semibold bg-accent-500 text-ink-950 hover:bg-accent-400">Next song →</button>
+              </div>
+              <div class="text-sm text-gray-400 border-t border-ink-700 pt-3">Your choice is saved in Practice Pack only — Planning Center isn't changed.</div>
+            </aside>
+          </div>
+        </div>
+      </template>
+    </main>
+  </div>
+</div>
+</body>
+</html>

@@ -130,6 +130,7 @@ Faster than realtime: `bounce_tracks(mode="freeze")` /
 (ever — Live needs a project folder for `Samples/Freezing/`; later
 unsaved changes are fine, so a whole batch needs no further saves).
 Captures per-track pre-master signal; wav length follows the clip span.
+**Not available on Live 11.3.43**: Live doesn't expose `Track.freeze()` to scripts there (re-checked 2026-12-11), so freeze mode errors out; use the realtime path.
 
 ## Troubleshooting
 
