@@ -30,6 +30,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pco_flow import make_router  # noqa: E402
+from track_jobs import SourceStore, make_track_router  # noqa: E402
+
 
 HERE = Path(__file__).resolve().parent
 STATIC_DIR = HERE / "static"
@@ -72,6 +76,14 @@ def _parse_boost_filename(stem: str) -> dict | None:
     return None
 
 
+def _parse_part_filename(stem: str) -> str | None:
+    """"Without me" / "just me" mixes from Make my mix:
+    '<inst>_minus_(no|with)_vocals' and '<inst>_solo_(no|with)_vocals'.
+    Returns the tracks key, which is the stem itself."""
+    m = re.fullmatch(r"(?P<inst>[a-z]+)_(?:minus|solo)_(?:no|with)_vocals", stem.lower())
+    return m.group(0) if m and m.group("inst") in INSTRUMENT_NAMES else None
+
+
 def _is_no_vocals_filename(stem: str) -> bool:
     """Match '<base> - No Vocals' or bare 'no_vocals'."""
     s = stem.lower()
@@ -110,6 +122,10 @@ def _scan_song(song_dir: Path) -> dict[str, Any]:
             continue
         if _is_full_mix_filename(wav.stem):
             tracks["full_mix"] = wav.name
+            continue
+        part = _parse_part_filename(wav.stem)
+        if part:
+            tracks[part] = wav.name
             continue
         parsed = _parse_boost_filename(wav.stem)
         if parsed:
@@ -151,6 +167,7 @@ def _scan_song(song_dir: Path) -> dict[str, Any]:
         "shift_semitones": meta.get("shift_semitones"),
         "youtube_url": meta.get("youtube_url"),
         "tempo_bpm": meta.get("tempo_bpm"),
+        "boost_db": meta.get("boost_db"),
         "notes": meta.get("notes"),
         "status": status,
         "review_question": meta.get("review_question"),
@@ -375,6 +392,24 @@ def delete_playlist(playlist_id: str):
         raise HTTPException(404, "playlist not found")
     p.unlink()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Planning Center services + "My mix" preferences (see pco_flow.py)
+# ---------------------------------------------------------------------------
+def _scan_all_songs() -> list[dict[str, Any]]:
+    songs = []
+    for setlist_dir in sorted(d for d in PRACTICE_PACK_ROOT.iterdir() if d.is_dir()):
+        for song in _scan_setlist(setlist_dir)["songs"]:
+            songs.append({**song, "setlist_id": setlist_dir.name})
+    return songs
+
+
+# Your own tracks for Planning Center songs (downloads, uploads, transposed copies).
+SOURCES_ROOT = Path("D:/Music/YouTube/practice_sources")
+_sources = SourceStore(HERE / "data" / "pco_sources.json")
+app.include_router(make_router(HERE / "data", _scan_all_songs, sources=_sources.list))
+app.include_router(make_track_router(_sources, HERE / "data", SOURCES_ROOT, pack_root=PRACTICE_PACK_ROOT))
 
 
 # ---------------------------------------------------------------------------

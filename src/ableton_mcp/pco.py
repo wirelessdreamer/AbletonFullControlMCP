@@ -2,11 +2,27 @@
 
 Fetches the chart-side inputs for lyric-aligned section detection: a song's
 arrangement ``sequence`` (ordered section labels), per-section lyrics, key,
-BPM, and meter. Credentials follow the SunoGenerator pattern
-(:mod:`ableton_mcp.generators.suno`): a Personal Access Token read from the
-``PCO_APP_ID`` / ``PCO_SECRET`` environment variables, sent as HTTP Basic
+BPM, and meter. Credentials are a Personal Access Token (create one at
+https://api.planningcenteronline.com/oauth/applications), sent as HTTP Basic
 auth. All network traffic goes through :meth:`PCOClient._get` so tests can
 monkeypatch it without touching the wire.
+
+Credential setup (first match wins):
+
+1. Explicit ``app_id`` / ``secret`` arguments to :class:`PCOClient`.
+2. ``PCO_APP_ID`` / ``PCO_SECRET`` environment variables.
+3. A credentials file, so no environment variables are needed. Default
+   location is ``PCO-API.txt`` in the repo root (``~/.ableton_mcp/PCO-API.txt``
+   for wheel installs); override it with ``PCO_CREDENTIALS_FILE``. The file is
+   git-ignored. Format: one ``Key: value`` (or ``Key=value``) per line::
+
+       ClientID: <Application ID from the Personal Access Token page>
+       Secret: <Secret from the Personal Access Token page>
+
+   Key names are case-insensitive. Accepted aliases — application id:
+   ``ClientID``, ``Client ID``, ``AppID``, ``Application ID``, ``PCO_APP_ID``;
+   secret: ``Secret``, ``PCO_SECRET``. Blank lines and ``#`` comments are
+   ignored.
 
 API notes (Services v2, https://api.planningcenteronline.com/services/v2):
 
@@ -24,6 +40,7 @@ import asyncio
 import os
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -36,7 +53,7 @@ class PCOError(RuntimeError):
 
 
 class PCONotConfigured(PCOError):
-    """Credentials missing — PCO_APP_ID / PCO_SECRET not set."""
+    """Credentials missing — no args, PCO_APP_ID / PCO_SECRET, or PCO-API.txt."""
 
 
 # ---------------------------------------------------------------------------
@@ -302,12 +319,59 @@ class ProbeSongReport:
         }
 
 
+_APP_ID_KEYS = {"clientid", "appid", "applicationid", "pcoappid"}
+_SECRET_KEYS = {"secret", "pcosecret"}
+CREDENTIALS_FILENAME = "PCO-API.txt"
+NOT_CONFIGURED_HELP = (
+    "Planning Center is not configured. Create a Personal Access Token at "
+    "https://api.planningcenteronline.com/oauth/applications, then put it in "
+    f"{CREDENTIALS_FILENAME} in the repo root as two lines, 'ClientID: <Application ID>' "
+    "and 'Secret: <Secret>' (or set PCO_APP_ID / PCO_SECRET, or point "
+    "PCO_CREDENTIALS_FILE at the file)."
+)
+
+
+def credentials_file_path() -> Path:
+    """Where the PCO credentials file is looked for (see module docstring)."""
+    env = os.environ.get("PCO_CREDENTIALS_FILE")
+    if env:
+        return Path(env).expanduser()
+    repo = Path(__file__).resolve().parents[2]
+    if (repo / "pyproject.toml").is_file():
+        return repo / CREDENTIALS_FILENAME
+    return Path.home() / ".ableton_mcp" / CREDENTIALS_FILENAME
+
+
+def read_credentials_file(path: Path | None = None) -> tuple[str | None, str | None]:
+    """Parse ``Key: value`` lines into ``(app_id, secret)``; missing file → Nones."""
+    path = path or credentials_file_path()
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None, None
+    app_id = secret = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"([^:=]+)[:=](.*)", line)
+        if not m:
+            continue
+        norm = re.sub(r"[^a-z]", "", m.group(1).lower())
+        value = m.group(2).strip().strip("\"'")
+        if norm in _APP_ID_KEYS:
+            app_id = value or None
+        elif norm in _SECRET_KEYS:
+            secret = value or None
+    return app_id, secret
+
+
 class PCOClient:
     """Minimal async Planning Center Services v2 client.
 
-    Reads ``PCO_APP_ID`` / ``PCO_SECRET`` (a Personal Access Token pair from
-    https://api.planningcenteronline.com/oauth/applications) unless explicit
-    credentials are passed. Network I/O is confined to :meth:`_get`.
+    Credentials resolve as: explicit args → ``PCO_APP_ID`` / ``PCO_SECRET``
+    env vars → the ``PCO-API.txt`` credentials file (see module docstring).
+    Network I/O is confined to :meth:`_get`.
     """
 
     DEFAULT_BASE = "https://api.planningcenteronline.com/services/v2"
@@ -321,6 +385,10 @@ class PCOClient:
     ) -> None:
         self._app_id = app_id if app_id is not None else os.environ.get("PCO_APP_ID")
         self._secret = secret if secret is not None else os.environ.get("PCO_SECRET")
+        if not (self._app_id and self._secret):
+            file_id, file_secret = read_credentials_file()
+            self._app_id = self._app_id or file_id
+            self._secret = self._secret or file_secret
         self._base_url = (base_url or self.DEFAULT_BASE).rstrip("/")
 
     def is_configured(self) -> bool:
@@ -329,9 +397,7 @@ class PCOClient:
     def _require_creds(self) -> tuple[str, str]:
         if not (self._app_id and self._secret):
             raise PCONotConfigured(
-                "Planning Center is not configured: set the PCO_APP_ID and "
-                "PCO_SECRET environment variables to a Personal Access Token "
-                "(create one at https://api.planningcenteronline.com/oauth/applications)."
+                NOT_CONFIGURED_HELP
             )
         return self._app_id, self._secret
 
@@ -347,7 +413,13 @@ class PCOClient:
         url = path if path.startswith("http") else f"{self._base_url}/{path.lstrip('/')}"
         async with httpx.AsyncClient(auth=(app_id, secret), timeout=30.0) as client:
             for attempt in range(self.MAX_RETRIES):
-                resp = await client.get(url, params=params)
+                try:
+                    resp = await client.get(url, params=params)
+                except httpx.RequestError as exc:
+                    # No network (offline), DNS failure, timeout: a reachability
+                    # problem, not an HTTP error. Surface it as a PCOError so
+                    # callers can fall back to a cached copy.
+                    raise PCOError(f"PCO GET {url} unreachable: {exc}") from exc
                 if resp.status_code == 429 and attempt < self.MAX_RETRIES - 1:
                     delay = float(resp.headers.get("Retry-After", 2.0))
                     await asyncio.sleep(delay)
@@ -587,3 +659,175 @@ class PCOClient:
             "schema_notes": schema_notes,
             "warnings": warnings,
         }
+
+    # --- Schedules & setlists -------------------------------------------------
+
+    async def organization_id(self) -> str:
+        """The organization this token belongs to (a PAT covers one org)."""
+        payload = await self._get("")
+        return str((payload.get("data") or {}).get("id", ""))
+
+    async def my_schedule(self) -> list[dict[str, Any]]:
+        """Upcoming services the token's owner is scheduled on, soonest first.
+
+        ``setlist_available`` is False for services in another organization:
+        their plans 404 with this token, and need that org's own token.
+        """
+        me = await self._get("me")
+        person_id = str((me.get("data") or {}).get("id", ""))
+        org_id = await self.organization_id()
+        data = await self._get_all_pages(
+            f"people/{person_id}/schedules", {"per_page": 100}
+        )
+        out = []
+        for res in data:
+            attrs = res.get("attributes") or {}
+            rels = res.get("relationships") or {}
+
+            def _rel_id(name: str) -> str | None:
+                rid = ((rels.get(name) or {}).get("data") or {}).get("id")
+                return str(rid) if rid is not None else None
+
+            same_org = _rel_id("organization") == org_id
+            out.append(
+                {
+                    "date": (attrs.get("sort_date") or "")[:10],
+                    "dates": attrs.get("dates"),
+                    "service_type_id": _rel_id("service_type"),
+                    "service_type_name": attrs.get("service_type_name"),
+                    "plan_id": _rel_id("plan"),
+                    "team": attrs.get("team_name"),
+                    "position": attrs.get("team_position_name"),
+                    "status": attrs.get("status"),
+                    "organization": attrs.get("organization_name"),
+                    "setlist_available": bool(same_org and attrs.get("plan_visible_to_me")),
+                }
+            )
+        out.sort(key=lambda s: s["date"])
+        return out
+
+    async def get_setlist(self, service_type_id: str, plan_id: str) -> dict[str, Any]:
+        """Songs in a plan, in service order, with the key chosen for that service.
+
+        ``key`` is the plan item's key (what the band plays that day), which
+        can differ from the arrangement's chart key (``chart_key``).
+        ``sequence`` is the item's custom sequence when set, else the
+        arrangement's.
+        """
+        base = f"service_types/{service_type_id}/plans/{plan_id}"
+        plan = await self._get(base)
+        items = await self._get(
+            f"{base}/items", {"per_page": 100, "include": "song,arrangement,key"}
+        )
+        included = {
+            (inc.get("type"), str(inc.get("id"))): inc.get("attributes") or {}
+            for inc in items.get("included") or []
+        }
+        songs = []
+        for item in items.get("data") or []:
+            attrs = item.get("attributes") or {}
+            if attrs.get("item_type") != "song":
+                continue
+            rels = item.get("relationships") or {}
+
+            def _inc(rel: str, typ: str) -> tuple[str | None, dict[str, Any]]:
+                rid = ((rels.get(rel) or {}).get("data") or {}).get("id")
+                if rid is None:
+                    return None, {}
+                return str(rid), included.get((typ, str(rid)), {})
+
+            song_id, song = _inc("song", "Song")
+            arr_id, arr = _inc("arrangement", "Arrangement")
+            key_id, key = _inc("key", "Key")
+            songs.append(
+                {
+                    "position": len(songs) + 1,
+                    "title": song.get("title") or attrs.get("title"),
+                    "item_title": attrs.get("title"),
+                    "key": attrs.get("key_name") or key.get("starting_key"),
+                    "ending_key": key.get("ending_key") or None,
+                    "chart_key": arr.get("chord_chart_key"),
+                    "arrangement": arr.get("name"),
+                    "bpm": arr.get("bpm"),
+                    "meter": arr.get("meter"),
+                    "length_sec": arr.get("length"),
+                    "plan_length_sec": attrs.get("length"),
+                    "sequence": list(
+                        attrs.get("custom_arrangement_sequence_short")
+                        or arr.get("sequence_short")
+                        or []
+                    ),
+                    "author": song.get("author"),
+                    "ccli_number": song.get("ccli_number"),
+                    "song_id": song_id,
+                    "arrangement_id": arr_id,
+                    "key_id": key_id,
+                    "item_id": str(item.get("id", "")),
+                }
+            )
+        plan_attrs = (plan.get("data") or {}).get("attributes") or {}
+        return {
+            "service_type_id": str(service_type_id),
+            "plan_id": str(plan_id),
+            "title": plan_attrs.get("title"),
+            "dates": plan_attrs.get("dates"),
+            "date": (plan_attrs.get("sort_date") or "")[:10],
+            "songs": songs,
+        }
+
+    async def list_plan_attachments(
+        self, service_type_id: str, plan_id: str
+    ) -> list[dict[str, Any]]:
+        """Every attachment reachable from a plan (items, songs, arrangements, keys).
+
+        Metadata only: nothing is opened or streamed, so license counters
+        are untouched. ``attachable_type`` says where the file hangs: ``Key``
+        files are service-key material, ``Arrangement``/``Song`` files are
+        original-key references, ``Item`` files are plan-specific uploads.
+        """
+        data = await self._get_all_pages(
+            f"service_types/{service_type_id}/plans/{plan_id}/all_attachments",
+            {"per_page": 100},
+        )
+        out = []
+        for res in data:
+            attrs = res.get("attributes") or {}
+            parent = ((res.get("relationships") or {}).get("attachable") or {}).get("data") or {}
+            out.append(
+                {
+                    "attachment_id": str(res.get("id", "")),
+                    "filename": attrs.get("filename") or attrs.get("display_name") or "",
+                    "pco_type": attrs.get("pco_type"),
+                    "content_type": attrs.get("content_type"),
+                    "file_size": attrs.get("file_size"),
+                    "downloadable": bool(attrs.get("downloadable")),
+                    "streamable": bool(attrs.get("streamable")),
+                    "attachable_type": attrs.get("attachable_type") or parent.get("type"),
+                    "attachable_id": str(parent.get("id")) if parent.get("id") is not None else None,
+                }
+            )
+        return out
+
+    async def _post(self, path: str) -> dict[str, Any]:
+        """POST to ``path`` with an empty body; returns the JSON reply."""
+        app_id, secret = self._require_creds()
+        url = f"{self._base_url}/{path.lstrip('/')}"
+        async with httpx.AsyncClient(auth=(app_id, secret), timeout=30.0) as client:
+            resp = await client.post(url)
+        if resp.status_code >= 400:
+            raise PCOError(f"PCO POST {url} failed with {resp.status_code}: {resp.text[:300]}")
+        return resp.json()
+
+    async def open_attachment(self, attachment_id: str) -> str:
+        """A temporary URL for one attachment's file.
+
+        Planning Center records this as an open of the file (it may count
+        toward license usage), so call it only when the user asked to use
+        that file. A stream-only file's URL is for playing it, not keeping it.
+        """
+        payload = await self._post(f"attachments/{attachment_id}/open")
+        attrs = (payload.get("data") or {}).get("attributes") or {}
+        url = attrs.get("attachment_url") or attrs.get("url")
+        if not url:
+            raise PCOError(f"Planning Center returned no URL for attachment {attachment_id}")
+        return url

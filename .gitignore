@@ -68,3 +68,6 @@ jrock-test-1/
 *.als
 *.asd
 "* Project"/
+
+# Planning Center credentials (Personal Access Token) — never commit
+PCO-API.txt

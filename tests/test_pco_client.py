@@ -5,6 +5,7 @@ All network I/O is monkeypatched at PCOClient._get — no wire traffic.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from ableton_mcp.pco import (
     PCOError,
     PCONotConfigured,
     _extract_sections,
+    read_credentials_file,
     sections_from_chordpro,
 )
 
@@ -129,9 +131,17 @@ def _client() -> PCOClient:
 # ---------------------------------------------------------------------------
 
 
-def test_not_configured_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def no_env_creds(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """No env credentials; credentials file redirected into tmp_path."""
     monkeypatch.delenv("PCO_APP_ID", raising=False)
     monkeypatch.delenv("PCO_SECRET", raising=False)
+    cred = tmp_path / "PCO-API.txt"
+    monkeypatch.setenv("PCO_CREDENTIALS_FILE", str(cred))
+    return cred
+
+
+def test_not_configured_without_env(no_env_creds: Path) -> None:
     client = PCOClient()
     assert not client.is_configured()
     with pytest.raises(PCONotConfigured, match="PCO_APP_ID"):
@@ -146,6 +156,34 @@ def test_env_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PCO_APP_ID", "x")
     monkeypatch.setenv("PCO_SECRET", "y")
     assert PCOClient().is_configured()
+
+
+def test_credentials_file(no_env_creds: Path) -> None:
+    no_env_creds.write_text("ClientID: abc123\nSecret: s3cr3t", encoding="utf-8")
+    client = PCOClient()
+    assert client._require_creds() == ("abc123", "s3cr3t")
+
+
+def test_credentials_file_aliases_comments_and_bom(no_env_creds: Path) -> None:
+    no_env_creds.write_text(
+        "﻿# my PCO token\n\nApplication ID = 'abc'\npco_secret: \"xyz\"\n",
+        encoding="utf-8",
+    )
+    assert read_credentials_file(no_env_creds) == ("abc", "xyz")
+
+
+def test_env_wins_over_credentials_file(
+    no_env_creds: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    no_env_creds.write_text("ClientID: file-id\nSecret: file-secret\n", encoding="utf-8")
+    monkeypatch.setenv("PCO_APP_ID", "env-id")
+    monkeypatch.setenv("PCO_SECRET", "env-secret")
+    assert PCOClient()._require_creds() == ("env-id", "env-secret")
+
+
+def test_example_credentials_file_parses() -> None:
+    example = Path(__file__).resolve().parents[1] / "PCO-API.example.txt"
+    assert read_credentials_file(example) == ("<Application ID>", "<Secret>")
 
 
 # ---------------------------------------------------------------------------

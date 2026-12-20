@@ -45,6 +45,7 @@
     <div class="h-7 w-7 rounded bg-gradient-to-br from-accent-500 to-warm-500 flex items-center justify-center text-ink-950 font-bold text-sm">P</div>
     <h1 class="font-semibold tracking-tight">Practice Pack</h1>
     <span class="text-xs text-gray-500" x-text="`${setlists.length} setlist${setlists.length===1?'':'s'}`"></span>
+    <a href="/services.html" class="ml-3 px-3 py-1.5 text-xs rounded-md font-medium bg-ink-800 text-gray-300 hover:bg-ink-700">Services</a>
   </div>
   <div class="flex items-center gap-2">
     <button @click="reloadSetlists()" class="px-2 py-1 text-xs text-gray-400 hover:text-white rounded hover:bg-ink-800" title="Rescan practice pack directory">
@@ -194,7 +195,7 @@
           <label class="flex items-center gap-2 px-3 py-2 rounded cursor-pointer transition-colors"
                  :class="boostOn ? 'bg-accent-600/20 hover:bg-accent-600/30' : 'bg-ink-800 hover:bg-ink-700'">
             <input type="checkbox" x-model="boostOn" class="rounded text-accent-500 bg-ink-700 border-ink-600 focus:ring-accent-500" />
-            <span class="text-sm">Boost instrument</span>
+            <span class="text-sm" x-text="hasPartModes() ? 'Feature instrument' : 'Boost instrument'"></span>
           </label>
           <!-- Click track toggle — disabled + dimmed when the current song
                has no click.wav. Click volume is separate from primary
@@ -217,6 +218,13 @@
 
         <!-- Instrument selector — only relevant when boost is on -->
         <div x-show="boostOn" x-transition class="pt-3 border-t border-ink-700">
+          <div x-show="hasPartModes()" class="flex flex-wrap gap-2 mb-3" role="group" aria-label="How to feature the instrument">
+            <template x-for="m in [['boost', 'Boost it'], ['minus', 'Without it'], ['solo', 'Just it']]" :key="m[0]">
+              <button @click="partMode = m[0]" :aria-pressed="partMode === m[0]"
+                      :class="partMode === m[0] ? 'bg-accent-500 text-ink-950 font-medium' : 'bg-ink-800 hover:bg-ink-700 text-gray-300'"
+                      class="px-3 py-1.5 text-sm rounded transition-colors" x-text="m[1]"></button>
+            </template>
+          </div>
           <label class="text-xs text-gray-400 mb-2 block">Featured instrument</label>
           <div class="flex flex-wrap gap-2">
             <template x-for="inst in availableInstruments()" :key="inst">

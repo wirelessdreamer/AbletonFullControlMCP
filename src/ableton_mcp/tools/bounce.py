@@ -184,7 +184,8 @@ def register(mcp: FastMCP) -> None:
           playback pass; wall-clock is ``duration_sec`` regardless of
           track count. Captures each track's post-master-bus signal via a
           Resampling track. ``duration_sec`` and ``warmup_sec`` apply.
-        - ``mode="freeze"`` — offline via ``Track.freeze()``, faster than
+        - ``mode="freeze"`` — NOT available on Live 11.3.43 (no
+          ``Track.freeze()`` for scripts). Elsewhere: offline via ``Track.freeze()``, faster than
           realtime (~2-4× on a modern machine). Per-track wavs come
           straight out of Live's ``Samples/Freezing/`` folder.
           ``duration_sec`` is ignored (Live writes whatever length the
@@ -284,7 +285,8 @@ def register(mcp: FastMCP) -> None:
           ``warmup_sec`` defaults to 0.5 s here to prime samplers on
           fresh sessions. ``include_master=True`` adds a Resampling
           track for the full mix.
-        - ``mode="freeze"`` — offline via ``Track.freeze()``, faster than
+        - ``mode="freeze"`` — NOT available on Live 11.3.43 (no
+          ``Track.freeze()`` for scripts). Elsewhere: offline via ``Track.freeze()``, faster than
           realtime. ``duration_sec`` is ignored. ``include_master`` is
           not supported (freeze has no master equivalent). Requires the
           project to be saved. ``keep_frozen=True`` leaves tracks frozen

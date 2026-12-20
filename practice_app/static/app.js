@@ -1,6 +1,6 @@
 // Practice Pack — single-page app logic (Alpine.js component).
 // File-system-backed setlists from /api/setlists; audio via /api/audio/...
-// Track mapping = (instrument, vocalsOn, boostOn) → filename, hydrated from
+// Track mapping = (instrument, vocalsOn, boostOn, partMode) → filename, hydrated from
 // the per-song `tracks` index the backend builds by parsing filenames.
 
 function practiceApp() {
@@ -15,6 +15,9 @@ function practiceApp() {
     selectedInstrument: "drums",
     vocalsOn: false,
     boostOn: false,
+    // With an instrument featured: "boost" (louder), "minus" (without it) or
+    // "solo" (just it). minus/solo exist only in packs from Make my mix.
+    partMode: "boost",
     clickOn: false,
     // Click volume runs independently from the main volume so a user
     // can mix the click quieter than the backing track without going
@@ -58,10 +61,12 @@ function practiceApp() {
       }, true);
       await this.reloadSetlists();
       await this.loadPlaylists();
+      await this.openFromHash();
       // Watch playback-config changes; swap audio src when relevant
       this.$watch("selectedInstrument", () => this.updateAudio());
       this.$watch("vocalsOn", () => this.updateAudio());
       this.$watch("boostOn", () => this.updateAudio());
+      this.$watch("partMode", () => { this.fixInstrument(); this.updateAudio(); });
       // Click track: swap-in when toggled; keep in sync with primary.
       this.$watch("clickOn", () => this.updateClick());
       this.$watch("clickVolume", () => this.setClickVolume());
@@ -123,6 +128,27 @@ function practiceApp() {
           if (this.playlistMode) { e.preventDefault(); this.next(); }
           break;
       }
+    },
+
+    // "/#<setlist_id>/<song_id>" (from the Services page): open that song
+    // with the saved "My mix" preferences applied.
+    async openFromHash() {
+      const [setlistId, songId] = location.hash.slice(1).split("/").map(decodeURIComponent);
+      const sl = this.setlists.find((s) => s.id === setlistId);
+      const song = sl?.songs.find((s) => s.id === songId);
+      if (!song) return;
+      try {
+        const prefs = await (await fetch("/api/prefs")).json();
+        const stem = { "Electric Guitar": "guitar", "Acoustic Guitar": "guitar", Bass: "bass", Drums: "drums", Keys: "piano" }[prefs.instrument];
+        if (stem) this.selectedInstrument = stem;
+        this.vocalsOn = prefs.vocals;
+        this.boostOn = prefs.mix !== "full";
+        this.partMode = prefs.mix === "full" ? "boost" : prefs.mix;
+      } catch (err) {
+        console.error("Failed to load preferences:", err);
+      }
+      this.currentSetlist = sl;
+      await this.selectSong(song);
     },
 
     async reloadSetlists() {
@@ -208,11 +234,8 @@ function practiceApp() {
       const previousSongId = this.currentSong?.id;
       const songChanged = previousSongId !== song?.id;
       this.currentSong = song;
-      // Pick a sensible default instrument from what's available
-      const avail = this.availableInstruments();
-      if (avail.length > 0 && !avail.includes(this.selectedInstrument)) {
-        this.selectedInstrument = avail.includes("drums") ? "drums" : avail[0];
-      }
+      if (!this.hasPartModes()) this.partMode = "boost";
+      this.fixInstrument();
       // If the incoming song doesn't have a click.wav, force the toggle
       // off — leaving it "on" but silent would be confusing UI state.
       if (!song?.has_click && this.clickOn) this.clickOn = false;
@@ -227,13 +250,30 @@ function practiceApp() {
 
     // --- track resolution ---------------------------------------------
     availableInstruments() {
-      return this.currentSong?.instruments_available || [];
+      if (this.partMode === "boost") return this.currentSong?.instruments_available || [];
+      const tracks = this.currentSong?.tracks || {};
+      return ["drums", "bass", "other", "guitar", "piano"].filter((i) => tracks[`${i}_${this.partMode}_no_vocals`]);
+    },
+
+    // Without me / just me mixes exist for this song (packs from Make my mix).
+    hasPartModes() {
+      return Object.keys(this.currentSong?.tracks || {}).some((k) => /_(minus|solo)_/.test(k));
+    },
+
+    // Pick a sensible default instrument from what's available
+    fixInstrument() {
+      const avail = this.availableInstruments();
+      if (avail.length > 0 && !avail.includes(this.selectedInstrument)) {
+        this.selectedInstrument = avail.includes("drums") ? "drums" : avail[0];
+      }
     },
 
     currentTrackKey() {
       // Returns the key into song.tracks based on current config
       if (!this.boostOn) return this.vocalsOn ? "full_mix" : "no_vocals";
-      return `${this.selectedInstrument}_${this.vocalsOn ? "with_vocals" : "no_vocals"}`;
+      const vox = this.vocalsOn ? "with_vocals" : "no_vocals";
+      if (this.partMode !== "boost") return `${this.selectedInstrument}_${this.partMode}_${vox}`;
+      return `${this.selectedInstrument}_${vox}`;
     },
 
     currentTrackFilename() {
@@ -513,6 +553,7 @@ function practiceApp() {
         instrument: this.boostOn ? this.selectedInstrument : null,
         vocalsOn: this.vocalsOn,
         boostOn: this.boostOn,
+        partMode: this.partMode,
       });
     },
 
@@ -534,6 +575,7 @@ function practiceApp() {
       this.selectedInstrument = item.instrument || this.selectedInstrument;
       this.vocalsOn = item.vocalsOn;
       this.boostOn = item.boostOn;
+      this.partMode = item.partMode || "boost";
       this.selectSong(song);
       // Auto-play after src loads
       this.$nextTick(() => {
