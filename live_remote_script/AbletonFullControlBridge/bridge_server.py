@@ -125,6 +125,10 @@ class BridgeServer(object):
     def request_rebuild_midi_map(self):  # pragma: no cover
         pass
 
+    def refresh_state(self):
+        # Live asks surfaces to resend their state to hardware; we have none.
+        pass
+
     def update_display(self):
         """Heartbeat — Live invokes this ~60×/sec on the main thread."""
         try:
@@ -356,7 +360,9 @@ def _system_ping(c_instance, **_):
 #           (returns None for absolute paths; see docs/PRACTICE_PACK_WAV_LOAD_DEBUG.md).
 #   1.6.0 — clip.delete_arrangement_clip: remove one arrangement clip
 #           (session-fired bounce punch cleanup).
-BRIDGE_VERSION = "1.6.0"
+#   1.6.1 — added the refresh_state surface stub; Live calls it at startup
+#           and logged a RemoteScriptError when it was missing.
+BRIDGE_VERSION = "1.6.1"
 
 
 def _system_version(c_instance, _handler_table=None, **_):
